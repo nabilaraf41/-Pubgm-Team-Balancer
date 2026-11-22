@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PUBGM WOW Team Balancer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body{background:#020617}
+.card{background:#0f172a;border:1px solid #1e293b;border-radius:.75rem}
+.btn{padding:.5rem .9rem;border-radius:.5rem;font-weight:600;font-size:.875rem;transition:.15s}
+.btn-gold{background:#f59e0b;color:#020617}.btn-gold:hover{background:#fbbf24}
+.btn-dark{background:#1e293b;color:#e2e8f0}.btn-dark:hover{background:#334155}
+input,select{background:#020617;border:1px solid #334155;border-radius:.5rem;padding:.5rem;color:#e2e8f0;width:100%}
+input[type=range]{padding:0;accent-color:#f59e0b}
+.tab-on{border-bottom:2px solid #f59e0b;color:#f59e0b}
+</style>
+</head>
+<body class="text-slate-200 min-h-screen">
+<div class="max-w-5xl mx-auto p-3 sm:p-5">
+  <header class="flex items-center justify-between mb-4 gap-2">
+    <h1 class="text-lg sm:text-2xl font-extrabold text-amber-500 tracking-wide">⚔️ PUBGM WOW Team Balancer</h1>
+    <button id="adminBtn" class="btn btn-dark text-xs" onclick="adminClick()">🔒 Admin</button>
+  </header>
+  <nav class="flex gap-1 border-b border-slate-800 mb-4 overflow-x-auto text-sm sm:text-base">
+    <button class="px-3 py-2 whitespace-nowrap" data-tab="lobby" onclick="tab('lobby')">🎮 Lobby & Teams</button>
+    <button class="px-3 py-2 whitespace-nowrap" data-tab="vote" onclick="tab('vote')">⭐ Peer Voting</button>
+    <button class="px-3 py-2 whitespace-nowrap" data-tab="roster" onclick="tab('roster')">📋 Roster</button>
+  </nav>
+  <main id="view"></main>
+</div>
+<div id="modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50"><div id="modalBox" class="card p-4 w-full max-w-lg max-h-[90vh] overflow-auto"></div></div>
+<div id="toast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 bg-amber-500 text-slate-950 font-semibold px-4 py-2 rounded-lg z-50 text-sm"></div>
+
+<script>
+const REPO='nabilaraf41/-Pubgm-Team-Balancer', FILE='data.json', BRANCH='main';
+const DEFAULTS=[
+["Araf (You)","Araf",1],["Hassan Zarif EWU J","",1],["Jagannath Banik Niloy EWU","",1],["Nahid Bhaiya (N)","",1],
+["Nefa","",1],["Sajol Hpc","",1],["Sharman Ahmmed","",1],["Aronno SecurePayUS","亗ARONNOツKHAN",1],
+["Baktiar Mahi EWU Pubg","Ironhide",1],["Bubu","BubuTheGreat",1],["Farhan Utsho EWU","",1],["Naimul Rafi EWU","404 || ErrOr",1],
+["Rohan Pbn","",1],["Shadman pubg","",1],["Mahir Faisal Shrabon","",1],["Mushfik","EmptySpotted",1],
+["Nilufayesmin","Zeesan (@cheesy_cake_zuair)",0],["Noman Hasan","",0],["Roza","",0],["Player 20","",0]];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={players:DEFAULTS.map((d,i)=>({id:'p'+(i+1),name:d[0],ign:d[1],online:!!d[2]})),votes:{}};
+let admin=false, token=localStorage.getItem('wow_token')||'', cur='lobby';
+let T={A:[],B:[]}, combos=[], ci=0, sel=null, vTarget='', vVoter='';
+
+function save(){localStorage.setItem('wow_state',JSON.stringify(S))}
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.add('hidden'),2200)}
+function P(id){return S.players.find(p=>p.id===id)}
+function ballots(id){return Object.entries(S.votes[id]||{})}
+function rating(id){const b=ballots(id);return b.length?b.reduce((a,[,v])=>a+v.main,0)/b.length:0}
+function fmt(n){return n.toFixed(1)}
+function mergeVotes(v){for(const pid in v){S.votes[pid]=Object.assign(S.votes[pid]||{},v[pid])}}
+
+// ---------- load ----------
+async function init(){
+  try{const l=JSON.parse(localStorage.getItem('wow_state')||'null');if(l)S=l}catch(e){}
+  render();
+  try{
+    const r=await fetch(FILE+'?t='+Date.now());
+    if(r.ok){const d=await r.json();
+      if(d.players){const on={};S.players.forEach(p=>on[p.id]=p.online);
+        S.players=d.players.map(p=>({...p,online:p.id in on?on[p.id]:p.online}))}
+      if(d.votes)mergeVotes(d.votes);
+      save();render()}
+  }catch(e){}
+}
+
+// ---------- tabs ----------
+function tab(t){cur=t;render()}
+function render(){
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('tab-on',b.dataset.tab===cur));
+  $('#adminBtn').textContent=admin?'🔓 Admin ON':'🔒 Admin';
+  ({lobby:rLobby,vote:rVote,roster:rRoster})[cur]();
+}
+
+// ---------- LOBBY ----------
+function rLobby(){
+  const on=S.players.filter(p=>p.online).length;
+  $('#view').innerHTML=`
+  <div class="card p-3 sm:p-4 mb-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 class="font-bold text-amber-500">Who is Online Today? <span class="text-slate-400 text-sm">(${on} online)</span></h2>
+      <div class="flex gap-2 flex-wrap">
+        <button class="btn btn-dark" onclick="quick('first')">First 16</button>
+        <button class="btn btn-dark" onclick="quick('all')">All Online</button>
+        <button class="btn btn-dark" onclick="quick('clear')">Clear</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+    ${S.players.map(p=>`
+      <div onclick="toggle('${p.id}')" class="cursor-pointer rounded-lg p-2 border flex items-center gap-2 ${p.online?'border-emerald-500/60 bg-emerald-500/10':'border-slate-800 bg-slate-900'}">
+        <span class="w-2.5 h-2.5 rounded-full ${p.online?'bg-emerald-400':'bg-slate-600'}"></span>
+        <div class="flex-1 min-w-0"><div class="font-semibold truncate">${esc(p.name)}</div><div class="text-xs text-slate-400 truncate">${p.ign?esc(p.ign):'No IGN'}</div></div>
+        <span class="text-xs font-bold bg-amber-500 text-slate-950 rounded px-1.5 py-0.5">${fmt(rating(p.id))}</span>
+        ${admin?`<button class="text-slate-400 hover:text-amber-500 px-1" onclick="event.stopPropagation();editPlayer('${p.id}')">✎</button>`:''}
+      </div>`).join('')}
+    </div>
+    <div class="flex gap-2 mt-4 flex-wrap">
+      <button class="btn btn-gold" onclick="generate()">⚡ Generate Balanced Matchup</button>
+      <button class="btn btn-dark" onclick="nextCombo()" ${combos.length?'':'disabled'}>Try Another Combo (${combos.length?ci+1:0}/${combos.length||6})</button>
+    </div>
+  </div>
+  <div id="teams"></div>`;
+  rTeams();
+}
+function toggle(id){const p=P(id);p.online=!p.online;save();render()}
+function quick(m){
+  if(m==='all')S.players.forEach(p=>p.online=true);
+  else if(m==='clear')S.players.forEach(p=>p.online=false);
+  else S.players.forEach((p,i)=>p.online=i<16);
+  save();render()}
+
+// ---------- balancer ----------
+const sum=a=>a.reduce((s,id)=>s+rating(id),0);
+function optimize(A,B){
+  let improved=true;
+  while(improved){
+    improved=false;const d=Math.abs(sum(A)-sum(B));let best=null,bd=d-1e-9;
+    const ok=(a,b)=>a<=8&&b<=8&&Math.abs(a-b)<=1;
+    const sa=sum(A),sb=sum(B);
+    for(let i=0;i<A.length;i++)for(let j=0;j<B.length;j++){
+      const x=rating(A[i]),y=rating(B[j]),nd=Math.abs((sa-x+y)-(sb-y+x));
+      if(nd<bd){bd=nd;best=['s',i,j]}}
+    if(ok(A.length-1,B.length+1))for(let i=0;i<A.length;i++){const x=rating(A[i]);const nd=Math.abs((sa-x)-(sb+x));if(nd<bd){bd=nd;best=['a',i]}}
+    if(ok(A.length+1,B.length-1))for(let j=0;j<B.length;j++){const y=rating(B[j]);const nd=Math.abs((sa+y)-(sb-y));if(nd<bd){bd=nd;best=['b',j]}}
+    if(best){improved=true;
+      if(best[0]==='s'){[A[best[1]],B[best[2]]]=[B[best[2]],A[best[1]]]}
+      else if(best[0]==='a'){B.push(A.splice(best[1],1)[0])}
+      else{A.push(B.splice(best[1],1)[0])}}
+  }
+  return [A,B];
+}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function generate(){
+  let ids=S.players.filter(p=>p.online).map(p=>p.id);
+  if(ids.length<2)return toast('Need at least 2 online players');
+  if(ids.length>16){ids=ids.sort((a,b)=>rating(b)-rating(a)).slice(0,16);toast('More than 16 online: using top 16 by rating')}
+  const seen=new Map();
+  for(let r=0;r<300;r++){
+    const s=shuffle(ids.slice()).sort((a,b)=>rating(b)-rating(a));
+    let A=[],B=[];
+    for(let i=0;i<s.length;i+=2){
+      if(i+1<s.length){if(Math.random()<.5){A.push(s[i]);B.push(s[i+1])}else{B.push(s[i]);A.push(s[i+1])}}
+      else{(A.length<=B.length?(Math.random()<.5?A:B):B).push(s[i]);if(A.length-B.length>1)B.push(A.pop())}
+    }
+    [A,B]=optimize(A,B);
+    const first=ids[0];const [x,y]=A.includes(first)?[A,B]:[B,A];
+    const key=x.slice().sort().join(',');
+    if(!seen.has(key))seen.set(key,{A:x,B:y,d:Math.abs(sum(x)-sum(y))});
+  }
+  combos=[...seen.values()].sort((a,b)=>a.d-b.d||Math.random()-.5).slice(0,6);
+  ci=0;sel=null;T={A:combos[0].A.slice(),B:combos[0].B.slice()};render()}
+function nextCombo(){if(!combos.length)return;ci=(ci+1)%combos.length;sel=null;T={A:combos[ci].A.slice(),B:combos[ci].B.slice()};render()}
+function pick(team,id){
+  if(!sel){sel={team,id};return rTeams()}
+  if(sel.team===team){sel=sel.id===id?null:{team,id};return rTeams()}
+  const a=sel.team==='A'?sel.id:id,b=sel.team==='A'?id:sel.id;
+  const ia=T.A.indexOf(a),ib=T.B.indexOf(b);T.A[ia]=b;T.B[ib]=a;sel=null;rTeams()}
+function teamBox(k,c){
+  const L=T[k],tot=sum(L),avg=L.length?tot/L.length:0;
+  return `<div class="card p-3 border-t-4 ${c==='sky'?'border-t-sky-400':'border-t-rose-500'}">
+    <div class="flex justify-between items-center mb-2"><h3 class="font-bold ${c==='sky'?'text-sky-400':'text-rose-400'}">TEAM ${k} (${L.length})</h3>
+    <div class="text-xs text-slate-400 text-right">Avg ${fmt(avg)}<br><span class="text-amber-500 font-bold text-sm">Total ${fmt(tot)}</span></div></div>
+    ${L.map(id=>{const p=P(id),s=sel&&sel.id===id;return `<div onclick="pick('${k}','${id}')" class="cursor-pointer flex justify-between rounded p-2 mb-1 text-sm ${s?'bg-amber-500 text-slate-950':'bg-slate-900 hover:bg-slate-800'}">
+      <span class="truncate">${esc(p.name)}${p.ign?` <span class="opacity-60">(${esc(p.ign)})</span>`:''}</span><b>${fmt(rating(id))}</b></div>`}).join('')}</div>`}
+function rTeams(){
+  const el=$('#teams');if(!el)return;
+  if(!T.A.length&&!T.B.length){el.innerHTML='';return}
+  T.A=T.A.filter(id=>P(id));T.B=T.B.filter(id=>P(id));
+  const d=Math.abs(sum(T.A)-sum(T.B));
+  el.innerHTML=`<div class="flex flex-wrap items-center gap-2 mb-2">
+    <span class="btn btn-dark cursor-default">Rating difference: <b class="text-amber-500">${fmt(d)}</b></span>
+    <button class="btn btn-gold" onclick="copyTeams()">📋 Copy for WhatsApp / Discord</button>
+    <span class="text-xs text-slate-400">Tap a player in A, then one in B to swap.</span></div>
+    <div class="grid sm:grid-cols-2 gap-3">${teamBox('A','sky')}${teamBox('B','rose')}</div>`}
+function copyTeams(){
+  const f=(k,e)=>`${e} TEAM ${k} (${T[k].length}) - Total ${fmt(sum(T[k]))}\n`+T[k].map((id,i)=>{const p=P(id);return `${i+1}. ${p.name}${p.ign?` [${p.ign}]`:''} - ${fmt(rating(id))}`}).join('\n');
+  const t=`⚔️ PUBGM WOW Mode\n\n${f('A','🔵')}\n\n${f('B','🔴')}\n\nDifference: ${fmt(Math.abs(sum(T.A)-sum(T.B)))}`;
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied!')).catch(()=>{modal(`<textarea class="h-64">${esc(t)}</textarea>${closeBtn()}`)})}
+
+// ---------- VOTING ----------
+function rVote(){
+  if(!vVoter&&S.players[0])vVoter=S.players[0].id;
+  if(!vTarget&&S.players[1])vTarget=S.players[1].id;
+  const opts=(v)=>S.players.map(p=>`<option value="${p.id}" ${p.id===v?'selected':''}>${esc(p.name)}</option>`).join('');
+  const ex=(S.votes[vTarget]||{})[vVoter];
+  $('#view').innerHTML=`
+  <div class="grid md:grid-cols-2 gap-4">
+  <div class="card p-4 space-y-3">
+    <h2 class="font-bold text-amber-500">Rate a Player</h2>
+    <label class="text-xs text-slate-400">Voter (you)<select id="voter" onchange="vVoter=this.value;rVote()">${opts(vVoter)}</select></label>
+    <label class="text-xs text-slate-400">Player being rated<select id="target" onchange="vTarget=this.value;rVote()">${opts(vTarget)}</select></label>
+    <div><div class="flex justify-between text-sm"><span>Overall Rating</span><b id="mainV" class="text-amber-500 text-lg">${ex?fmt(ex.main):'7.0'}</b></div>
+    <input id="main" type="range" min="1" max="10" step="0.5" value="${ex?ex.main:7}" oninput="mainV.textContent=(+this.value).toFixed(1)"></div>
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="detOn" class="w-auto" ${ex&&ex.aim?'checked':''} onchange="$('#det').classList.toggle('hidden',!this.checked)"> Add detailed rating (optional)</label>
+    <div id="det" class="space-y-2 ${ex&&ex.aim?'':'hidden'}">
+      ${[['aim','🎯 Aim'],['tact','🧠 Tactics'],['team','🤝 Teamwork']].map(([k,l])=>`<div><div class="flex justify-between text-xs"><span>${l}</span><b id="${k}V">${ex&&ex[k]?fmt(ex[k]):'7.0'}</b></div><input id="${k}" type="range" min="1" max="10" step="0.5" value="${ex&&ex[k]||7}" oninput="${k}V.textContent=(+this.value).toFixed(1)"></div>`).join('')}
+    </div>
+    <button class="btn btn-gold w-full" onclick="submitVote()">${ex?'Update Vote':'Submit Vote'}</button>
+    <div class="flex gap-2"><button class="btn btn-dark flex-1 text-xs" onclick="exportMine()">Export my votes</button></div>
+  </div>
+  <div class="card p-4">${breakdown()}</div></div>`}
+function submitVote(){
+  if(vVoter===vTarget&&!confirm('You are rating yourself. Continue?'))return;
+  const v={main:+$('#main').value};
+  if($('#detOn').checked){v.aim=+$('#aim').value;v.tact=+$('#tact').value;v.team=+$('#team').value}
+  (S.votes[vTarget]=S.votes[vTarget]||{})[vVoter]=v;
+  if(!localStorage.getItem('wow_me'))localStorage.setItem('wow_me',vVoter);
+  save();toast('Vote saved');rVote()}
+function breakdown(){
+  const p=P(vTarget);if(!p)return '';const b=ballots(vTarget);
+  const dAvg=k=>{const x=b.filter(([,v])=>v[k]);return x.length?fmt(x.reduce((a,[,v])=>a+v[k],0)/x.length):null};
+  return `<h2 class="font-bold text-amber-500">${esc(p.name)}</h2>
+  <div class="text-4xl font-extrabold my-2">${fmt(rating(vTarget))}<span class="text-sm text-slate-400 font-normal"> avg from ${b.length} vote${b.length===1?'':'s'}</span></div>
+  ${['aim','tact','team'].some(dAvg)?`<div class="text-xs text-slate-400 mb-2">Detailed avg: 🎯 ${dAvg('aim')||'-'} · 🧠 ${dAvg('tact')||'-'} · 🤝 ${dAvg('team')||'-'}</div>`:''}
+  ${b.length?b.map(([vid,v])=>`<div class="flex justify-between bg-slate-900 rounded p-2 mb-1 text-sm"><span>${esc(P(vid)?.name||vid)}${v.aim?` <span class="text-xs text-slate-500">(${v.aim}/${v.tact}/${v.team})</span>`:''}</span><b class="text-amber-500">${fmt(v.main)}</b></div>`).join(''):'<p class="text-slate-500 text-sm">No votes yet.</p>'}`}
+function exportMine(){
+  const me=vVoter,out={};
+  for(const pid in S.votes)if(S.votes[pid][me])out[pid]={[me]:S.votes[pid][me]};
+  download('my-votes-'+me+'.json',JSON.stringify({votes:out},null,1));toast('Send this file to the admin')}
+
+// ---------- ROSTER ----------
+function rRoster(){
+  const list=S.players.slice().sort((a,b)=>rating(b.id)-rating(a.id));
+  $('#view').innerHTML=`
+  ${admin?`<div class="card p-4 mb-4"><h2 class="font-bold text-amber-500 mb-2">Admin Panel</h2>
+    <div class="grid sm:grid-cols-3 gap-2 mb-3"><input id="nn" placeholder="Name"><input id="ni" placeholder="IGN (optional)"><button class="btn btn-gold" onclick="addPlayer()">+ Add Player</button></div>
+    <div class="flex flex-wrap gap-2"><button class="btn btn-gold" onclick="publish()">☁️ Publish to GitHub</button>
+    <button class="btn btn-dark" onclick="backupModal()">Backup / Share</button>
+    <button class="btn btn-dark" onclick="resetDefaults()">Reset roster</button></div>
+    <p class="text-xs text-slate-500 mt-2">Publish writes the roster and votes to ${FILE} so everyone sees them.</p></div>`:''}
+  <div class="card p-3 overflow-x-auto"><table class="w-full text-sm"><thead class="text-slate-400 text-left"><tr><th class="p-2">#</th><th>Name</th><th>IGN</th><th class="text-center">Votes</th><th class="text-center">Avg</th>${admin?'<th></th>':''}</tr></thead><tbody>
+  ${list.map((p,i)=>`<tr class="border-t border-slate-800"><td class="p-2 text-slate-500">${i+1}</td><td>${esc(p.name)}</td><td class="text-slate-400">${esc(p.ign)||'-'}</td><td class="text-center">${ballots(p.id).length}</td><td class="text-center font-bold text-amber-500">${fmt(rating(p.id))}</td>
+  ${admin?`<td class="whitespace-nowrap text-right"><button class="px-2" onclick="editPlayer('${p.id}')">✎</button><button class="px-2 text-rose-400" onclick="delPlayer('${p.id}')">🗑</button></td>`:''}</tr>`).join('')}
+  </tbody></table></div>`}
+function addPlayer(){
+  const n=$('#nn').value.trim();if(!n)return toast('Enter a name');
+  S.players.push({id:'p'+Date.now(),name:n,ign:$('#ni').value.trim(),online:false});save();rRoster()}
+function delPlayer(id){
+  if(!confirm('Delete '+P(id).name+'?'))return;
+  S.players=S.players.filter(p=>p.id!==id);delete S.votes[id];
+  for(const k in S.votes)delete S.votes[k][id];save();render()}
+function editPlayer(id){
+  const p=P(id);
+  modal(`<h3 class="font-bold text-amber-500 mb-2">Edit player</h3><label class="text-xs text-slate-400">Name<input id="en" value="${esc(p.name)}"></label>
+  <label class="text-xs text-slate-400 block mt-2">IGN<input id="ei" value="${esc(p.ign)}"></label>
+  <div class="flex gap-2 mt-3"><button class="btn btn-gold" onclick="saveEdit('${id}')">Save</button>${closeBtn()}</div>`)}
+function saveEdit(id){const p=P(id);p.name=$('#en').value.trim()||p.name;p.ign=$('#ei').value.trim();save();closeModal();render()}
+function resetDefaults(){
+  if(!confirm('Reset roster to the default 20 players? Votes are kept for matching ids.'))return;
+  S.players=DEFAULTS.map((d,i)=>({id:'p'+(i+1),name:d[0],ign:d[1],online:!!d[2]}));save();render()}
+
+// ---------- backup / publish ----------
+function download(name,txt){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;a.click()}
+function data(){return JSON.stringify({players:S.players.map(({id,name,ign})=>({id,name,ign})),votes:S.votes},null,1)}
+function backupModal(){
+  modal(`<h3 class="font-bold text-amber-500 mb-2">Backup / Share</h3>
+  <div class="flex gap-2 flex-wrap mb-3"><button class="btn btn-gold" onclick="download('wow-backup.json',data())">Export JSON</button>
+  <label class="btn btn-dark cursor-pointer">Import JSON<input type="file" accept=".json" class="hidden" onchange="importFile(this.files[0])"></label></div>
+  <p class="text-xs text-slate-400 mb-2">Import merges votes from friends' exported files. Roster in the file replaces yours only if it contains players.</p>${closeBtn()}`)}
+function importFile(f){
+  if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{const d=JSON.parse(r.result);
+    if(d.players&&d.players.length){const on={};S.players.forEach(p=>on[p.id]=p.online);S.players=d.players.map(p=>({id:p.id,name:p.name,ign:p.ign||'',online:!!on[p.id]}))}
+    if(d.votes)mergeVotes(d.votes);save();closeModal();render();toast('Imported')}catch(e){toast('Invalid file')}};
+  r.readAsText(f)}
+async function gh(path,opt={}){
+  return fetch('https://api.github.com/repos/'+REPO+path,{...opt,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}})}
+async function publish(){
+  try{
+    let sha;const g=await gh('/contents/'+FILE+'?ref='+BRANCH);
+    if(g.ok)sha=(await g.json()).sha;
+    const body={message:'Update squad data',branch:BRANCH,content:btoa(unescape(encodeURIComponent(data())))};
+    if(sha)body.sha=sha;
+    const r=await gh('/contents/'+FILE,{method:'PUT',body:JSON.stringify(body)});
+    toast(r.ok?'Published to GitHub ✔':'Publish failed ('+r.status+')')}
+  catch(e){toast('Network error')}}
+async function adminClick(){
+  if(admin){admin=false;toast('Admin logged out');return render()}
+  modal(`<h3 class="font-bold text-amber-500 mb-2">Admin login</h3>
+  <p class="text-xs text-slate-400 mb-2">Paste a GitHub personal access token with write access to the repo (Contents: Read and write). It is checked with GitHub and stored only in this browser.</p>
+  <input id="tk" type="password" placeholder="ghp_... / github_pat_..." value="${esc(token)}">
+  <div class="flex gap-2 mt-3"><button class="btn btn-gold" onclick="adminLogin()">Login</button>${closeBtn()}</div>`)}
+async function adminLogin(){
+  token=$('#tk').value.trim();
+  try{const r=await gh('');const j=await r.json();
+    if(r.ok&&j.permissions&&j.permissions.push){localStorage.setItem('wow_token',token);admin=true;closeModal();render();toast('Admin unlocked')}
+    else toast('Token has no write access')}
+  catch(e){toast('Network error')}}
+
+// ---------- modal ----------
+function modal(h){$('#modalBox').innerHTML=h;$('#modal').classList.remove('hidden')}
+function closeModal(){$('#modal').classList.add('hidden')}
+function closeBtn(){return '<button class="btn btn-dark" onclick="closeModal()">Close</button>'}
+init();
+</script>
+</body>
+</html>
