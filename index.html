@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -43,6 +42,7 @@ const DEFAULTS=[
 ["Nilufayesmin","Zeesan (@cheesy_cake_zuair)",0],["Noman Hasan","",0],["Roza","",0],["Player 20","",0]];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DB='https://pubgm-team-balancer-default-rtdb.firebaseio.com'; // <-- paste your Firebase Realtime Database URL here, e.g. https://your-project-default-rtdb.firebaseio.com
 let S={players:DEFAULTS.map((d,i)=>({id:'p'+(i+1),name:d[0],ign:d[1],online:!!d[2]})),votes:{}};
 let admin=false, token=localStorage.getItem('wow_token')||'', cur='lobby';
 let T={A:[],B:[]}, combos=[], ci=0, sel=null, vTarget='', vVoter='';
@@ -55,10 +55,26 @@ function rating(id){const b=ballots(id);return b.length?b.reduce((a,[,v])=>a+v.m
 function fmt(n){return n.toFixed(1)}
 function mergeVotes(v){for(const pid in v){S.votes[pid]=Object.assign(S.votes[pid]||{},v[pid])}}
 
+// ---------- shared database (Firebase REST) ----------
+async function dbGet(p){const r=await fetch(DB+p+'.json');return r.json()}
+function dbPut(p,v){return fetch(DB+p+'.json',{method:'PUT',body:JSON.stringify(v)})}
+async function pull(force){
+  if(!DB)return;
+  try{
+    const [pl,vo]=await Promise.all([dbGet('/players'),dbGet('/votes')]);
+    if(pl){const on={};S.players.forEach(p=>on[p.id]=p.online);
+      S.players=pl.filter(Boolean).map(p=>({id:p.id,name:p.name,ign:p.ign||'',online:p.id in on?on[p.id]:false}))}
+    S.votes=vo||{};save();
+    if(force||cur!=='vote')render();
+  }catch(e){toast('Could not reach the shared database')}
+}
+function pushPlayers(){if(DB)dbPut('/players',S.players.map(({id,name,ign})=>({id,name,ign}))).catch(()=>toast('Save failed'))}
+
 // ---------- load ----------
 async function init(){
   try{const l=JSON.parse(localStorage.getItem('wow_state')||'null');if(l)S=l}catch(e){}
   render();
+  if(DB){await pull(true);return}
   try{
     const r=await fetch(FILE+'?t='+Date.now());
     if(r.ok){const d=await r.json();
@@ -70,7 +86,7 @@ async function init(){
 }
 
 // ---------- tabs ----------
-function tab(t){cur=t;render()}
+function tab(t){cur=t;render();if(DB&&t!=='vote')pull()}
 function render(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('tab-on',b.dataset.tab===cur));
   $('#adminBtn').textContent=admin?'🔓 Admin ON':'🔒 Admin';
@@ -204,13 +220,16 @@ function rVote(){
     <div class="flex gap-2"><button class="btn btn-dark flex-1 text-xs" onclick="exportMine()">Export my votes</button></div>
   </div>
   <div class="card p-4">${breakdown()}</div></div>`}
-function submitVote(){
+async function submitVote(){
   if(vVoter===vTarget&&!confirm('You are rating yourself. Continue?'))return;
   const v={main:+$('#main').value};
   if($('#detOn').checked){v.aim=+$('#aim').value;v.tact=+$('#tact').value;v.team=+$('#team').value}
   (S.votes[vTarget]=S.votes[vTarget]||{})[vVoter]=v;
   if(!localStorage.getItem('wow_me'))localStorage.setItem('wow_me',vVoter);
-  save();toast('Vote saved');rVote()}
+  save();
+  if(DB){try{const r=await dbPut('/votes/'+vTarget+'/'+vVoter,v);if(!r.ok)throw 0;await pull();toast('Vote saved for everyone')}catch(e){return toast('Vote NOT saved to shared database')}}
+  else toast('Vote saved (this device only)');
+  rVote()}
 function breakdown(){
   const p=P(vTarget);if(!p)return '';const b=ballots(vTarget);
   const dAvg=k=>{const x=b.filter(([,v])=>v[k]);return x.length?fmt(x.reduce((a,[,v])=>a+v[k],0)/x.length):null};
@@ -239,20 +258,23 @@ function rRoster(){
   </tbody></table></div>`}
 function addPlayer(){
   const n=$('#nn').value.trim();if(!n)return toast('Enter a name');
-  S.players.push({id:'p'+Date.now(),name:n,ign:$('#ni').value.trim(),online:false});save();rRoster()}
+  S.players.push({id:'p'+Date.now(),name:n,ign:$('#ni').value.trim(),online:false});save();pushPlayers();rRoster()}
 function delPlayer(id){
   if(!confirm('Delete '+P(id).name+'?'))return;
   S.players=S.players.filter(p=>p.id!==id);delete S.votes[id];
-  for(const k in S.votes)delete S.votes[k][id];save();render()}
+  if(DB)for(const k in S.votes)if(S.votes[k][id])dbPut('/votes/'+k+'/'+id,null);
+  for(const k in S.votes)delete S.votes[k][id];
+  if(DB)dbPut('/votes/'+id,null);
+  save();pushPlayers();render()}
 function editPlayer(id){
   const p=P(id);
   modal(`<h3 class="font-bold text-blue-400 mb-2">Edit player</h3><label class="text-xs text-slate-400">Name<input id="en" value="${esc(p.name)}"></label>
   <label class="text-xs text-slate-400 block mt-2">IGN<input id="ei" value="${esc(p.ign)}"></label>
   <div class="flex gap-2 mt-3"><button class="btn btn-gold" onclick="saveEdit('${id}')">Save</button>${closeBtn()}</div>`)}
-function saveEdit(id){const p=P(id);p.name=$('#en').value.trim()||p.name;p.ign=$('#ei').value.trim();save();closeModal();render()}
+function saveEdit(id){const p=P(id);p.name=$('#en').value.trim()||p.name;p.ign=$('#ei').value.trim();save();pushPlayers();closeModal();render()}
 function resetDefaults(){
   if(!confirm('Reset roster to the default 20 players? Votes are kept for matching ids.'))return;
-  S.players=DEFAULTS.map((d,i)=>({id:'p'+(i+1),name:d[0],ign:d[1],online:!!d[2]}));save();render()}
+  S.players=DEFAULTS.map((d,i)=>({id:'p'+(i+1),name:d[0],ign:d[1],online:!!d[2]}));save();pushPlayers();render()}
 
 // ---------- backup / publish ----------
 function download(name,txt){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;a.click()}
@@ -271,6 +293,7 @@ function importFile(f){
 async function gh(path,opt={}){
   return fetch('https://api.github.com/repos/'+REPO+path,{...opt,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}})}
 async function publish(){
+  if(DB){pushPlayers();return toast('Saved to shared database')}
   if(!token)return tokenModal();
   try{
     let sha;const g=await gh('/contents/'+FILE+'?ref='+BRANCH);
