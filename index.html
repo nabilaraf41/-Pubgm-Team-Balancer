@@ -61,13 +61,20 @@ function mergeVotes(v){for(const pid in v){S.votes[pid]=Object.assign(S.votes[pi
 // ---------- shared database (Firebase REST) ----------
 async function dbGet(p){const r=await fetch(DB+p+'.json');if(!r.ok)throw 0;return r.json()}
 async function dbPut(p,v){const r=await fetch(DB+p+'.json',{method:'PUT',body:JSON.stringify(v)});if(!r.ok)throw 0;return r}
+// Only plain ids and real numbers from the database get into the page.
+const okId=x=>/^[\w-]+$/.test(x);
+function cleanVotes(v){const out={};
+  for(const p in v||{})if(okId(p))for(const by in v[p]){
+    const b={};for(const k of ['main','aim','tact','team'])if(typeof v[p][by][k]==='number')b[k]=v[p][by][k];
+    if(okId(by)&&'main' in b)(out[p]=out[p]||{})[by]=b}
+  return out}
 async function pull(force){
   if(!DB)return;
   try{
     const [pl,vo]=await Promise.all([dbGet('/players'),dbGet('/votes')]);
     if(pl){const on={};S.players.forEach(p=>on[p.id]=p.online);
-      S.players=pl.filter(Boolean).map(p=>({id:p.id,name:p.name,ign:p.ign||'',online:p.id in on?on[p.id]:false}))}
-    S.votes=vo||{};save();
+      S.players=pl.filter(p=>p&&okId(p.id)).map(p=>({id:p.id,name:p.name,ign:p.ign||'',online:p.id in on?on[p.id]:false}))}
+    S.votes=cleanVotes(vo);save();
     if(force||cur!=='vote')render();
   }catch(e){toast('Could not reach the shared database')}
 }
