@@ -19,7 +19,7 @@ Every custom room night in our PUBG Mobile group started with the same fight: wh
 
 ## How the balancing works
 
-Each player's rating is the average of their votes. The app shuffles the online players many times, improves each split by swapping pairs whenever a swap makes the totals closer, and keeps the best distinct results.
+Each player's rating is the average of their votes. Someone with no votes yet counts as the group average, shown with a `~`, so a new player doesn't drag a team down. The app shuffles the online players many times, improves each split by swapping pairs whenever a swap makes the totals closer, and keeps the best distinct results.
 
 ## Run your own
 
