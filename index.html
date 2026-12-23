@@ -126,12 +126,12 @@ function rLobby(){
   <div id="teams"></div>`;
   rTeams();
 }
-function toggle(id){const p=P(id);p.online=!p.online;save();render()}
+function toggle(id){const p=P(id);p.online=!p.online;combos=[];save();render()}
 function quick(m){
   if(m==='all')S.players.forEach(p=>p.online=true);
   else if(m==='clear')S.players.forEach(p=>p.online=false);
   else S.players.forEach((p,i)=>p.online=i<16);
-  save();render()}
+  combos=[];save();render()}
 
 // ---------- balancer ----------
 const sum=a=>a.reduce((s,id)=>s+strength(id),0);
