@@ -59,8 +59,8 @@ function fmt(n){return n.toFixed(1)}
 function mergeVotes(v){for(const pid in v){S.votes[pid]=Object.assign(S.votes[pid]||{},v[pid])}}
 
 // ---------- shared database (Firebase REST) ----------
-async function dbGet(p){const r=await fetch(DB+p+'.json');return r.json()}
-function dbPut(p,v){return fetch(DB+p+'.json',{method:'PUT',body:JSON.stringify(v)})}
+async function dbGet(p){const r=await fetch(DB+p+'.json');if(!r.ok)throw 0;return r.json()}
+async function dbPut(p,v){const r=await fetch(DB+p+'.json',{method:'PUT',body:JSON.stringify(v)});if(!r.ok)throw 0;return r}
 async function pull(force){
   if(!DB)return;
   try{
@@ -230,7 +230,7 @@ async function submitVote(){
   (S.votes[vTarget]=S.votes[vTarget]||{})[vVoter]=v;
   if(!localStorage.getItem('wow_me'))localStorage.setItem('wow_me',vVoter);
   save();
-  if(DB){try{const r=await dbPut('/votes/'+vTarget+'/'+vVoter,v);if(!r.ok)throw 0;await pull();toast('Vote saved for everyone')}catch(e){return toast('Vote NOT saved to shared database')}}
+  if(DB){try{await dbPut('/votes/'+vTarget+'/'+vVoter,v);await pull();toast('Vote saved for everyone')}catch(e){return toast('Vote NOT saved to shared database')}}
   else toast('Vote saved (this device only)');
   rVote()}
 function breakdown(){
@@ -265,9 +265,11 @@ function addPlayer(){
 function delPlayer(id){
   if(!confirm('Delete '+P(id).name+'?'))return;
   S.players=S.players.filter(p=>p.id!==id);delete S.votes[id];
-  if(DB)for(const k in S.votes)if(S.votes[k][id])dbPut('/votes/'+k+'/'+id,null);
+  const gone=[];
+  if(DB)for(const k in S.votes)if(S.votes[k][id])gone.push(dbPut('/votes/'+k+'/'+id,null));
   for(const k in S.votes)delete S.votes[k][id];
-  if(DB)dbPut('/votes/'+id,null);
+  if(DB)gone.push(dbPut('/votes/'+id,null));
+  Promise.all(gone).catch(()=>toast('Save failed'));
   save();pushPlayers();render()}
 function editPlayer(id){
   const p=P(id);
