@@ -52,6 +52,9 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.remove('hidden
 function P(id){return S.players.find(p=>p.id===id)}
 function ballots(id){return Object.entries(S.votes[id]||{})}
 function rating(id){const b=ballots(id);return b.length?b.reduce((a,[,v])=>a+v.main,0)/b.length:0}
+// No votes yet: count as the group average, not as 0.
+function strength(id){if(ballots(id).length)return rating(id);const r=S.players.filter(p=>ballots(p.id).length).map(p=>rating(p.id));return r.length?r.reduce((a,b)=>a+b,0)/r.length:5}
+function shown(id){return ballots(id).length?fmt(rating(id)):'~'+fmt(strength(id))}
 function fmt(n){return n.toFixed(1)}
 function mergeVotes(v){for(const pid in v){S.votes[pid]=Object.assign(S.votes[pid]||{},v[pid])}}
 
@@ -111,7 +114,7 @@ function rLobby(){
       <div onclick="toggle('${p.id}')" class="cursor-pointer rounded-lg p-2 border flex items-center gap-2 ${p.online?'border-emerald-500/60 bg-emerald-500/10':'border-slate-800 bg-slate-900'}">
         <span class="w-2.5 h-2.5 rounded-full ${p.online?'bg-emerald-400':'bg-slate-600'}"></span>
         <div class="flex-1 min-w-0"><div class="font-semibold truncate">${esc(p.name)}</div><div class="text-xs text-slate-400 truncate">${p.ign?esc(p.ign):'No IGN'}</div></div>
-        <span class="text-xs font-bold bg-blue-500 text-white rounded px-1.5 py-0.5">${fmt(rating(p.id))}</span>
+        <span class="text-xs font-bold bg-blue-500 text-white rounded px-1.5 py-0.5">${shown(p.id)}</span>
         ${admin?`<button class="text-slate-400 hover:text-blue-400 px-1" onclick="event.stopPropagation();editPlayer('${p.id}')">✎</button>`:''}
       </div>`).join('')}
     </div>
@@ -131,7 +134,7 @@ function quick(m){
   save();render()}
 
 // ---------- balancer ----------
-const sum=a=>a.reduce((s,id)=>s+rating(id),0);
+const sum=a=>a.reduce((s,id)=>s+strength(id),0);
 function optimize(A,B){
   let improved=true;
   while(improved){
@@ -139,10 +142,10 @@ function optimize(A,B){
     const ok=(a,b)=>a<=8&&b<=8&&Math.abs(a-b)<=1;
     const sa=sum(A),sb=sum(B);
     for(let i=0;i<A.length;i++)for(let j=0;j<B.length;j++){
-      const x=rating(A[i]),y=rating(B[j]),nd=Math.abs((sa-x+y)-(sb-y+x));
+      const x=strength(A[i]),y=strength(B[j]),nd=Math.abs((sa-x+y)-(sb-y+x));
       if(nd<bd){bd=nd;best=['s',i,j]}}
-    if(ok(A.length-1,B.length+1))for(let i=0;i<A.length;i++){const x=rating(A[i]);const nd=Math.abs((sa-x)-(sb+x));if(nd<bd){bd=nd;best=['a',i]}}
-    if(ok(A.length+1,B.length-1))for(let j=0;j<B.length;j++){const y=rating(B[j]);const nd=Math.abs((sa+y)-(sb-y));if(nd<bd){bd=nd;best=['b',j]}}
+    if(ok(A.length-1,B.length+1))for(let i=0;i<A.length;i++){const x=strength(A[i]);const nd=Math.abs((sa-x)-(sb+x));if(nd<bd){bd=nd;best=['a',i]}}
+    if(ok(A.length+1,B.length-1))for(let j=0;j<B.length;j++){const y=strength(B[j]);const nd=Math.abs((sa+y)-(sb-y));if(nd<bd){bd=nd;best=['b',j]}}
     if(best){improved=true;
       if(best[0]==='s'){[A[best[1]],B[best[2]]]=[B[best[2]],A[best[1]]]}
       else if(best[0]==='a'){B.push(A.splice(best[1],1)[0])}
@@ -154,10 +157,10 @@ function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random
 function generate(){
   let ids=S.players.filter(p=>p.online).map(p=>p.id);
   if(ids.length<2)return toast('Need at least 2 online players');
-  if(ids.length>16){ids=ids.sort((a,b)=>rating(b)-rating(a)).slice(0,16);toast('More than 16 online: using top 16 by rating')}
+  if(ids.length>16){ids=ids.sort((a,b)=>strength(b)-strength(a)).slice(0,16);toast('More than 16 online: using top 16 by rating')}
   const seen=new Map();
   for(let r=0;r<300;r++){
-    const s=shuffle(ids.slice()).sort((a,b)=>rating(b)-rating(a));
+    const s=shuffle(ids.slice()).sort((a,b)=>strength(b)-strength(a));
     let A=[],B=[];
     for(let i=0;i<s.length;i+=2){
       if(i+1<s.length){if(Math.random()<.5){A.push(s[i]);B.push(s[i+1])}else{B.push(s[i]);A.push(s[i+1])}}
@@ -182,7 +185,7 @@ function teamBox(k,c){
     <div class="flex justify-between items-center mb-2"><h3 class="font-bold ${c==='sky'?'text-sky-400':'text-rose-400'}">TEAM ${k} (${L.length})</h3>
     <div class="text-xs text-slate-400 text-right">Avg ${fmt(avg)}<br><span class="text-blue-400 font-bold text-sm">Total ${fmt(tot)}</span></div></div>
     ${L.map(id=>{const p=P(id),s=sel&&sel.id===id;return `<div onclick="pick('${k}','${id}')" class="cursor-pointer flex justify-between rounded p-2 mb-1 text-sm ${s?'bg-blue-500 text-white':'bg-slate-900 hover:bg-slate-800'}">
-      <span class="truncate">${esc(p.name)}${p.ign?` <span class="opacity-60">(${esc(p.ign)})</span>`:''}</span><b>${fmt(rating(id))}</b></div>`}).join('')}</div>`}
+      <span class="truncate">${esc(p.name)}${p.ign?` <span class="opacity-60">(${esc(p.ign)})</span>`:''}</span><b>${shown(id)}</b></div>`}).join('')}</div>`}
 function rTeams(){
   const el=$('#teams');if(!el)return;
   if(!T.A.length&&!T.B.length){el.innerHTML='';return}
@@ -194,7 +197,7 @@ function rTeams(){
     <span class="text-xs text-slate-400">Tap a player in A, then one in B to swap.</span></div>
     <div class="grid sm:grid-cols-2 gap-3">${teamBox('A','sky')}${teamBox('B','rose')}</div>`}
 function copyTeams(){
-  const f=(k,e)=>`${e} TEAM ${k} (${T[k].length}) - Total ${fmt(sum(T[k]))}\n`+T[k].map((id,i)=>{const p=P(id);return `${i+1}. ${p.name}${p.ign?` [${p.ign}]`:''} - ${fmt(rating(id))}`}).join('\n');
+  const f=(k,e)=>`${e} TEAM ${k} (${T[k].length}) - Total ${fmt(sum(T[k]))}\n`+T[k].map((id,i)=>{const p=P(id);return `${i+1}. ${p.name}${p.ign?` [${p.ign}]`:''} - ${shown(id)}`}).join('\n');
   const t=`⚔️ PUBGM WOW Mode\n\n${f('A','🔵')}\n\n${f('B','🔴')}\n\nDifference: ${fmt(Math.abs(sum(T.A)-sum(T.B)))}`;
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied!')).catch(()=>{modal(`<textarea class="h-64">${esc(t)}</textarea>${closeBtn()}`)})}
 
